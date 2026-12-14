@@ -407,6 +407,7 @@ func (a *Agent) handleListContainers(w http.ResponseWriter, r *http.Request) {
 
 				// Update the container in the result slice (thread-safe)
 				mu.Lock()
+				result[idx].StatsCollected = true
 				result[idx].CPUPercent = cpuPercent
 				result[idx].MemoryUsage = memoryUsage
 				result[idx].MemoryLimit = memoryLimit

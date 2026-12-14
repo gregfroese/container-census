@@ -130,11 +130,17 @@ interface MonitoringCardProps {
 }
 
 function MonitoringCard({ container, onViewStats }: MonitoringCardProps) {
-  const hasStats = (container.memory_limit ?? 0) > 0;
+  const hasMemoryLimit = (container.memory_limit ?? 0) > 0;
+  const hasMemoryUsage = (container.memory_usage ?? 0) > 0;
+  const hasStats =
+    Boolean(container.stats_collected) ||
+    hasMemoryLimit ||
+    hasMemoryUsage ||
+    (container.cpu_percent ?? 0) > 0;
   const cpuDisplay = hasStats ? `${(container.cpu_percent ?? 0).toFixed(1)}%` : '-';
-  const memoryMB = hasStats ? formatMemory(container.memory_usage ?? 0) : '-';
-  const limitMB = hasStats ? formatMemory(container.memory_limit ?? 0) : '?';
-  const memoryPercent = hasStats ? `${(container.memory_percent ?? 0).toFixed(1)}%` : '-';
+  const memoryMB = hasMemoryLimit || hasMemoryUsage ? formatMemory(container.memory_usage ?? 0) : '-';
+  const limitMB = hasMemoryLimit ? formatMemory(container.memory_limit ?? 0) : '?';
+  const memoryPercent = hasMemoryLimit ? `${(container.memory_percent ?? 0).toFixed(1)}%` : '-';
 
   return (
     <div className="bg-[var(--bg-secondary)] border border-[var(--border)] rounded-lg overflow-hidden">
@@ -163,7 +169,7 @@ function MonitoringCard({ container, onViewStats }: MonitoringCardProps) {
           <div className="text-xs text-[var(--text-tertiary)]">Memory</div>
           <div className="text-xl font-bold">{memoryMB}</div>
           <div className="text-xs text-[var(--text-tertiary)]">of {limitMB} ({memoryPercent})</div>
-          {hasStats && (
+          {hasMemoryLimit && (
             <div className="h-1.5 bg-[var(--bg-tertiary)] rounded-full mt-2 overflow-hidden">
               <div
                 className="h-full bg-[var(--warning)] rounded-full transition-all"
@@ -243,7 +249,13 @@ export default function MonitoringPage() {
 
   const stats = useMemo(() => ({
     total: runningContainers.length,
-    withStats: runningContainers.filter(c => (c.memory_limit ?? 0) > 0).length,
+    withStats: runningContainers.filter(
+      c =>
+        Boolean(c.stats_collected) ||
+        (c.memory_limit ?? 0) > 0 ||
+        (c.memory_usage ?? 0) > 0 ||
+        (c.cpu_percent ?? 0) > 0
+    ).length,
     avgCpu: runningContainers.length > 0
       ? runningContainers.reduce((sum, c) => sum + (c.cpu_percent ?? 0), 0) / runningContainers.length
       : 0,
