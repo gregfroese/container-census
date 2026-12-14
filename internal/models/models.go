@@ -44,10 +44,11 @@ type Container struct {
 	HostName     string            `json:"host_name"`
 	ScannedAt    time.Time         `json:"scanned_at"`
 	// Resource usage stats (may be zero if not collected or if container is idle)
-	CPUPercent    float64 `json:"cpu_percent"`
-	MemoryUsage   int64   `json:"memory_usage"`   // bytes
-	MemoryLimit   int64   `json:"memory_limit"`   // bytes
-	MemoryPercent float64 `json:"memory_percent"`
+	StatsCollected bool    `json:"stats_collected,omitempty"`
+	CPUPercent     float64 `json:"cpu_percent"`
+	MemoryUsage    int64   `json:"memory_usage"`   // bytes
+	MemoryLimit    int64   `json:"memory_limit"`   // bytes
+	MemoryPercent  float64 `json:"memory_percent"`
 	// Connection information for graph visualization
 	Networks       []string      `json:"networks,omitempty"`        // Network names this container is connected to
 	Volumes        []VolumeMount `json:"volumes,omitempty"`         // Volume mounts

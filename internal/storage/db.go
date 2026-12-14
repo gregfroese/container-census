@@ -865,11 +865,12 @@ func (db *DB) SaveContainers(containers []models.Container) error {
 		}
 
 		// Handle nullable stats fields
-		// Store stats if memory_limit is set (indicates stats were collected)
+		// Store stats when explicitly collected or when any metric is non-zero
+		// (handles hosts without cgroup memory accounting where memory_limit is 0)
 		var cpuPercent, memoryPercent sql.NullFloat64
 		var memoryUsage, memoryLimit sql.NullInt64
 
-		if c.MemoryLimit > 0 {
+		if c.StatsCollected || c.MemoryLimit > 0 || c.MemoryUsage > 0 || c.CPUPercent > 0 {
 			// Stats were collected - store all values including 0
 			cpuPercent = sql.NullFloat64{Float64: c.CPUPercent, Valid: true}
 			memoryUsage = sql.NullInt64{Int64: c.MemoryUsage, Valid: true}
@@ -892,7 +893,7 @@ func (db *DB) SaveContainers(containers []models.Container) error {
 		_, err = stmt.Exec(
 			c.ID, c.Name, c.Image, c.ImageID, c.ImageDigest, string(imageTagsJSON), c.State, c.Status,
 			string(portsJSON), string(labelsJSON), c.Created,
-			c.HostID, c.HostName, c.ScannedAt, startedAt,
+			c.HostID, c.HostName, c.ScannedAt.UTC(), startedAt,
 			string(networksJSON), string(volumesJSON), string(linksJSON), c.ComposeProject,
 			cpuPercent, memoryUsage, memoryLimit, memoryPercent,
 			c.UpdateAvailable, lastUpdateCheck,
@@ -1015,7 +1016,7 @@ func (db *DB) GetContainersHistory(start, end time.Time) ([]models.Container, er
 
 // scanContainers helper to scan container rows
 func (db *DB) scanContainers(rows *sql.Rows) ([]models.Container, error) {
-	var containers []models.Container
+	containers := make([]models.Container, 0)
 
 	for rows.Next() {
 		var c models.Container
@@ -1081,15 +1082,19 @@ func (db *DB) scanContainers(rows *sql.Rows) ([]models.Container, error) {
 		// Populate stats fields
 		if cpuPercent.Valid {
 			c.CPUPercent = cpuPercent.Float64
+			c.StatsCollected = true
 		}
 		if memoryUsage.Valid {
 			c.MemoryUsage = memoryUsage.Int64
+			c.StatsCollected = true
 		}
 		if memoryLimit.Valid {
 			c.MemoryLimit = memoryLimit.Int64
+			c.StatsCollected = true
 		}
 		if memoryPercent.Valid {
 			c.MemoryPercent = memoryPercent.Float64
+			c.StatsCollected = true
 		}
 
 		// Populate update tracking fields
@@ -1279,7 +1284,7 @@ func (db *DB) GetActivityLog(limit int, activityType string) ([]models.ActivityL
 
 // CleanupOldData removes container records older than the specified duration
 func (db *DB) CleanupOldData(olderThan time.Duration) error {
-	cutoff := time.Now().Add(-olderThan)
+	cutoff := time.Now().UTC().Add(-olderThan)
 	_, err := db.conn.Exec("DELETE FROM containers WHERE scanned_at < ?", cutoff)
 	return err
 }
@@ -1809,7 +1814,7 @@ func (db *DB) CleanupRedundantScans(olderThanDays int) (int, error) {
 // GetContainerStats returns time-series stats for a specific container
 // Combines both granular data (last hour) and aggregated data (older than 1 hour)
 func (db *DB) GetContainerStats(containerID string, hostID int64, hoursBack int) ([]models.ContainerStatsPoint, error) {
-	now := time.Now()
+	now := time.Now().UTC()
 	var startTime time.Time
 
 	if hoursBack == 0 {
@@ -1832,8 +1837,12 @@ func (db *DB) GetContainerStats(containerID string, hostID int64, hoursBack int)
 		ORDER BY scanned_at ASC
 	`
 
-	// Create LIKE pattern for short ID match (first 12 chars)
-	shortIDPattern := containerID[:12] + "%"
+	// Create LIKE pattern for short ID match (up to first 12 chars)
+	shortID := containerID
+	if len(shortID) > 12 {
+		shortID = shortID[:12]
+	}
+	shortIDPattern := shortID + "%"
 	rows, err := db.conn.Query(granularQuery, containerID, shortIDPattern, hostID, startTime)
 	if err != nil {
 		return nil, err
@@ -1922,8 +1931,8 @@ func (db *DB) GetContainerStats(containerID string, hostID int64, hoursBack int)
 // AggregateOldStats aggregates container stats older than 1 hour into hourly buckets
 // This reduces database size while preserving historical trends
 func (db *DB) AggregateOldStats() (int, error) {
-	// Find the cutoff time (1 hour ago)
-	cutoff := time.Now().Add(-1 * time.Hour)
+	// Find the cutoff time (1 hour ago) in UTC to match stored scanned_at values
+	cutoff := time.Now().UTC().Add(-1 * time.Hour)
 
 	// Aggregate stats into hourly buckets
 	query := `

@@ -15,6 +15,7 @@ export interface Container {
   networks: string[];
   network_details?: NetworkDetail[];
   labels: Record<string, string>;
+  stats_collected?: boolean;
   cpu_percent?: number;
   memory_usage?: number;
   memory_limit?: number;
